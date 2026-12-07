@@ -1,0 +1,4 @@
+# Secretos locales: nunca versionados (plantilla: supabase/functions/.env.example)
+.env
+.env.*
+!.env.example
