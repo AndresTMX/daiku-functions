@@ -37,7 +37,7 @@ jobs:
       # CORS: las funciones leen ALLOWED_ORIGIN; sin la variable quedan en "*" (solo aceptable fuera de producción).
       - name: Origen permitido (CORS)
         if: env.ALLOWED_ORIGIN != ''
-        run: supabase secrets set "ALLOWED_ORIGIN=$ALLOWED_ORIGIN" --remote="$PROJECT_REF"
+        run: supabase secrets set "ALLOWED_ORIGIN=$ALLOWED_ORIGIN" --remote="$PROJECT_REF" --yes
       # Las funciones validan el JWT, el permiso y la cuenta por su cuenta; el gateway no debe rechazar el preflight CORS.
       - name: Desplegar funciones
-        run: supabase functions deploy --remote="$PROJECT_REF" --use-api --no-verify-jwt
+        run: supabase functions deploy --remote="$PROJECT_REF" --use-api --no-verify-jwt --yes
