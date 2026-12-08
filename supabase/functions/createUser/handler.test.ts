@@ -46,27 +46,29 @@ Deno.test("crea la cuenta: 201, correo saneado, flag y contraseña devuelta una 
     temporary_password: "Temp-Password-1234",
   });
   assertEquals(admin.calls, ["createAuthUser", "createProfile", "addUserBranches"]);
-  assertEquals(admin.created[0].appMetadata.must_change_password, true);
+  assertEquals(admin.created[0].appMetadata, { must_change_password: true });
 });
 
-Deno.test("rol admin: 403 si el llamante no es admin, ok si lo es", async () => {
+Deno.test("solo admin: sin rol admin 403 admin_required antes de tocar nada; con rol admin 201", async () => {
   const admin = new FakeAdmin();
-  const body = { ...valid, roles: ["admin"] };
-  const denied = await createCreateUserHandler(makeDeps(admin))(post(body));
+  admin.roles[CALLER] = ["sales"];
+  const denied = await createCreateUserHandler(makeDeps(admin))(post(valid));
   assertEquals(denied.status, 403);
-  assertEquals((await denied.json()).error, "admin_role_forbidden");
+  assertEquals((await denied.json()).error, "admin_required");
   assertEquals(admin.calls, []);
 
   admin.roles[CALLER] = ["admin"];
-  assertEquals((await createCreateUserHandler(makeDeps(admin))(post(body))).status, 201);
+  assertEquals((await createCreateUserHandler(makeDeps(admin))(post(valid))).status, 201);
 });
 
 Deno.test("el cuerpo no puede declararse admin", async () => {
   const admin = new FakeAdmin();
+  admin.roles[CALLER] = [];
   const res = await createCreateUserHandler(makeDeps(admin))(
     post({ ...valid, roles: ["admin"], caller_is_admin: true, caller_roles: ["admin"] }),
   );
   assertEquals(res.status, 403);
+  assertEquals(admin.calls, []);
 });
 
 Deno.test("rol inexistente o sucursal inactiva: 422 sin crear nada", async () => {

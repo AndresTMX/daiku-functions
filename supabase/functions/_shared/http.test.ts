@@ -17,3 +17,31 @@ Deno.test("readJsonBody: JSON válido, inválido y demasiado grande", async () =
   const big = await readJsonBody(mk(JSON.stringify({ a: "x".repeat(11_000) })));
   assertEquals(!big.ok && big.response.status, 413);
 });
+
+Deno.test("readJsonBody: 413 por Content-Length sin leer, y corta un stream sin Content-Length", async () => {
+  const declared = new Request("http://x/", {
+    method: "POST",
+    headers: { "Content-Length": "50000" },
+    body: new ReadableStream({ pull() {} }),
+    // @ts-ignore: requerido para cuerpos en stream
+    duplex: "half",
+  });
+  const r1 = await readJsonBody(declared);
+  assertEquals(!r1.ok && r1.response.status, 413);
+
+  let chunks = 0;
+  const stream = new Request("http://x/", {
+    method: "POST",
+    body: new ReadableStream({
+      pull(c) {
+        chunks++;
+        c.enqueue(new Uint8Array(4_000));
+      },
+    }),
+    // @ts-ignore: requerido para cuerpos en stream
+    duplex: "half",
+  });
+  const r2 = await readJsonBody(stream);
+  assertEquals(!r2.ok && r2.response.status, 413);
+  assertEquals(chunks < 10, true);
+});

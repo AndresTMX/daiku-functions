@@ -95,3 +95,15 @@ export function validateCreateUser(body: unknown): Validated<CreateUserInput> {
     },
   };
 }
+
+export const PASSWORD_MIN = 12;
+export const PASSWORD_MAX = 72;
+
+/** Idéntica a la política de Auth (`letters_digits` ASCII, mín. 12) más el tope de bcrypt (72). */
+export function validateNewPassword(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  if (input.length < PASSWORD_MIN || input.length > PASSWORD_MAX) return null;
+  if (new TextEncoder().encode(input).length > PASSWORD_MAX) return null; // bcrypt corta en 72 bytes
+  if (!/[A-Za-z]/.test(input) || !/[0-9]/.test(input)) return null;
+  return input;
+}
