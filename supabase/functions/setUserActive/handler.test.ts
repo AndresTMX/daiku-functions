@@ -21,6 +21,8 @@ Deno.test("suspende con ban largo y reactiva con none", async () => {
   assertEquals((await h(post({ user_id: TARGET, active: false }))).status, 200);
   assertEquals((await h(post({ user_id: TARGET, active: true }))).status, 200);
   assertEquals(admin.updates.map((u) => u.update.banDuration), ["876000h", "none"]);
+  // Solo al suspender se revocan las sesiones; reactivar no.
+  assertEquals(admin.revoked, [{ userId: TARGET, except: null }]);
 });
 
 Deno.test("no puede suspenderse a sí mismo", async () => {
@@ -33,14 +35,16 @@ Deno.test("no puede suspenderse a sí mismo", async () => {
   assertEquals(admin.updates, []);
 });
 
-Deno.test("no admin no puede suspender a un admin", async () => {
+Deno.test("solo admin: sin rol admin 403 admin_required y no toca la cuenta", async () => {
   const admin = new FakeAdmin();
-  admin.roles[TARGET] = ["admin"];
+  admin.roles[CALLER] = ["sales"];
   const res = await createSetUserActiveHandler(makeDeps(admin))(
     post({ user_id: TARGET, active: false }),
   );
   assertEquals(res.status, 403);
+  assertEquals((await res.json()).error, "admin_required");
   assertEquals(admin.updates, []);
+  assertEquals(admin.revoked, []);
 });
 
 Deno.test("validación: active debe ser booleano; usuario inexistente 404", async () => {

@@ -1,7 +1,12 @@
 // Cableado real con supabase-js. Sin lógica de negocio: se ejercita contra el stack local, no con pruebas unitarias.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import type { AuthGateway } from "./auth.ts";
-import { type AuthUserInfo, PortError, type UserAdminPort } from "./ports.ts";
+import {
+  type AuthUserInfo,
+  type PasswordVerifier,
+  PortError,
+  type UserAdminPort,
+} from "./ports.ts";
 
 function env(name: string): string {
   const v = Deno.env.get(name);
@@ -82,6 +87,7 @@ export function createUserAdminPort(): UserAdminPort {
       if (!u) return null;
       return {
         id: u.id,
+        email: u.email,
         appMetadata: (u.app_metadata ?? {}) as Record<string, unknown>,
         updatedAt: u.updated_at,
         bannedUntil: (u as { banned_until?: string | null }).banned_until ?? null,
@@ -129,6 +135,33 @@ export function createUserAdminPort(): UserAdminPort {
         branchIds.map((b) => ({ user_id: userId, branch_id: b })),
       );
       if (error) fail("addUserBranches", error);
+    },
+    async revokeSessions(userId, exceptSessionId) {
+      const { data, error } = await db.rpc("_revoke_user_sessions", {
+        p_user_id: userId,
+        p_except_session: exceptSessionId,
+      });
+      if (error) fail("revokeSessions", error);
+      return typeof data === "number" ? data : 0;
+    },
+  };
+}
+
+export function createPasswordVerifier(): PasswordVerifier {
+  const url = env("SUPABASE_URL");
+  const anonKey = env("SUPABASE_ANON_KEY");
+  return {
+    async matches(email, password) {
+      // Cliente sin persistencia. Si el login sucede se crea una sesión: la revocación posterior (que solo
+      // excluye la sesión actual del llamante) también la elimina.
+      const { data, error } = await createClient(url, anonKey, noSession).auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (!error && data.session) return true;
+      if (error?.code === "invalid_credentials") return false;
+      console.error("verifyPassword falló", error?.code ?? "");
+      throw new Error("verifyPassword falló");
     },
   };
 }

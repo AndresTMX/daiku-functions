@@ -15,7 +15,7 @@ Deno.test("401/403 sin tocar la cuenta", async () => {
   }
 });
 
-Deno.test("restablece: contraseña nueva, flag y marca de tiempo", async () => {
+Deno.test("restablece: contraseña nueva, flag y revoca TODAS las sesiones del afectado", async () => {
   const admin = new FakeAdmin();
   const res = await createResetUserPasswordHandler(makeDeps(admin))(post({ user_id: TARGET }));
   assertEquals(res.status, 200);
@@ -23,20 +23,26 @@ Deno.test("restablece: contraseña nueva, flag y marca de tiempo", async () => {
   const u = admin.updates[0].update;
   assertEquals(u.password, "Temp-Password-1234");
   assertEquals(u.appMetadata?.must_change_password, true);
-  assertEquals(typeof u.appMetadata?.password_reset_at, "string");
+  assertEquals(u.appMetadata, { must_change_password: true });
+  assertEquals(admin.revoked, [{ userId: TARGET, except: null }]);
 });
 
-Deno.test("no admin no puede actuar sobre un admin; admin sí", async () => {
+Deno.test("solo admin: sin rol admin 403 admin_required y no toca la cuenta", async () => {
   const admin = new FakeAdmin();
-  admin.roles[TARGET] = ["admin"];
-  const denied = await createResetUserPasswordHandler(makeDeps(admin))(post({ user_id: TARGET }));
-  assertEquals(denied.status, 403);
+  admin.roles[CALLER] = ["sales"];
+  const res = await createResetUserPasswordHandler(makeDeps(admin))(post({ user_id: TARGET }));
+  assertEquals(res.status, 403);
+  assertEquals((await res.json()).error, "admin_required");
   assertEquals(admin.updates, []);
-  admin.roles[CALLER] = ["admin"];
-  assertEquals(
-    (await createResetUserPasswordHandler(makeDeps(admin))(post({ user_id: TARGET }))).status,
-    200,
-  );
+  assertEquals(admin.revoked, []);
+});
+
+Deno.test("si falla la revocación: 500 reset_failed sin filtrar la contraseña", async () => {
+  const admin = new FakeAdmin();
+  admin.failRevoke = true;
+  const res = await createResetUserPasswordHandler(makeDeps(admin))(post({ user_id: TARGET }));
+  assertEquals(res.status, 500);
+  assertEquals(JSON.stringify(await res.json()).includes("Temp-Password"), false);
 });
 
 Deno.test("user_id inválido 422, propio 400, inexistente 404", async () => {

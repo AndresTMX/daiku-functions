@@ -29,17 +29,42 @@ export const methodNotAllowed = () =>
 
 export type BodyResult = { ok: true; value: unknown } | { ok: false; response: Response };
 
-/** Lee un cuerpo JSON con tope de tamaño (no confía en Content-Length: cuenta lo realmente leído). */
+/** Lee un cuerpo JSON con tope: rechaza por Content-Length y corta el stream al superar el máximo. */
 export async function readJsonBody(req: Request): Promise<BodyResult> {
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
-    return {
-      ok: false,
-      response: errorResponse(413, "body_too_large", "El cuerpo es demasiado grande."),
-    };
+  const tooLarge = (): BodyResult => ({
+    ok: false,
+    response: errorResponse(413, "body_too_large", "El cuerpo es demasiado grande."),
+  });
+  const declared = Number(req.headers.get("Content-Length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return tooLarge();
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_BODY_BYTES) {
+          await reader.cancel();
+          return tooLarge();
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
   }
   try {
-    return { ok: true, value: JSON.parse(text) };
+    return { ok: true, value: JSON.parse(new TextDecoder().decode(bytes)) };
   } catch {
     return {
       ok: false,

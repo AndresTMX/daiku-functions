@@ -1,4 +1,5 @@
 import { errorResponse } from "./http.ts";
+import { UUID_RE } from "./validation.ts";
 
 export interface Caller {
   id: string;
@@ -22,6 +23,26 @@ export function bearerToken(req: Request): string | null {
   const header = req.headers.get("Authorization") ?? "";
   const match = /^Bearer\s+([A-Za-z0-9._~+/=-]+)$/i.exec(header.trim());
   return match ? match[1] : null;
+}
+
+/**
+ * Claim `session_id` del JWT. Solo se decodifica el payload: la firma ya la validó `getUser`.
+ * Devuelve null si falta o no es un UUID.
+ */
+export function sessionIdFromJwt(jwt: string): string | null {
+  try {
+    const payload = jwt.split(".")[1];
+    if (!payload) return null;
+    const b64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "="));
+    const claims = JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))),
+    );
+    const id = claims?.session_id;
+    return typeof id === "string" && UUID_RE.test(id) ? id.toLowerCase() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Cualquier usuario autenticado (JWT de usuario válido). 401 si no. */

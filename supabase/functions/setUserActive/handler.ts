@@ -6,15 +6,16 @@ import {
   preflight,
   readJsonBody,
 } from "../_shared/http.ts";
-import { ADMIN_ROLE, canActOnTarget, isSelf } from "../_shared/policy.ts";
+import { requireAdminRole } from "../_shared/guards.ts";
+import { isSelf } from "../_shared/policy.ts";
 import { BAN_FOREVER, BAN_NONE, type HandlerDeps } from "../_shared/ports.ts";
 import { normalizeUuid } from "../_shared/validation.ts";
 
 /**
  * POST { user_id, active: boolean }
  * 200 { user_id, active }
- * Suspender = ban de GoTrue (la BD lo lee en `_is_account_active`). El JWT vigente caduca como máximo en 1 h,
- * pero `check_permission` ya niega el acceso en vivo.
+ * Suspender = ban de GoTrue (la BD lo lee en `_is_account_active`) + revocar todas sus sesiones. El JWT vigente
+ * caduca como máximo en 1 h, pero `check_permission` ya niega el acceso en vivo.
  */
 export function createSetUserActiveHandler(deps: HandlerDeps) {
   return async (req: Request): Promise<Response> => {
@@ -23,6 +24,9 @@ export function createSetUserActiveHandler(deps: HandlerDeps) {
 
     const auth = await deps.authorize(req, "users", "manage");
     if (!auth.ok) return auth.response;
+    // Provisional: solo admin hasta que haya jerarquía de roles.
+    const notAdmin = await requireAdminRole(deps.admin, auth.caller.id);
+    if (notAdmin) return notAdmin;
 
     const body = await readJsonBody(req);
     if (!body.ok) return body.response;
@@ -45,17 +49,8 @@ export function createSetUserActiveHandler(deps: HandlerDeps) {
       const target = await deps.admin.getAuthUser(targetId);
       if (!target) return errorResponse(404, "user_not_found", "El usuario no existe.");
 
-      const callerIsAdmin = (await deps.admin.rolesOfUser(auth.caller.id)).includes(ADMIN_ROLE);
-      const targetIsAdmin = (await deps.admin.rolesOfUser(targetId)).includes(ADMIN_ROLE);
-      if (!canActOnTarget(callerIsAdmin, targetIsAdmin)) {
-        return errorResponse(
-          403,
-          "admin_target_forbidden",
-          "Solo un administrador puede actuar sobre la cuenta de un administrador.",
-        );
-      }
-
       await deps.admin.updateAuthUser(targetId, { banDuration: b.active ? BAN_NONE : BAN_FOREVER });
+      if (!b.active) await deps.admin.revokeSessions(targetId, null);
       return json({ user_id: targetId, active: b.active });
     } catch (e) {
       console.error("setUserActive_failed", e instanceof Error ? e.name : "unknown");

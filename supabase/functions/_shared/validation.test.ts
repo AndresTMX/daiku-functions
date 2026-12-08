@@ -5,6 +5,7 @@ import {
   normalizeRoles,
   normalizeUuidList,
   validateCreateUser,
+  validateNewPassword,
 } from "./validation.ts";
 
 const U = "00000000-0000-4000-8000-0000000000b1";
@@ -75,4 +76,16 @@ Deno.test("validateCreateUser devuelve valor saneado o errores por campo", () =>
     ]);
   }
   assertEquals(validateCreateUser(null).ok, false);
+});
+
+Deno.test("validateNewPassword: 12-72, letra y dígito ASCII", () => {
+  assertEquals(validateNewPassword("abcdefghij1k"), "abcdefghij1k");
+  assertEquals(validateNewPassword("abcdefghijk"), null); // sin dígito
+  assertEquals(validateNewPassword("123456789012"), null); // sin letra
+  assertEquals(validateNewPassword("abc1"), null); // corta
+  assertEquals(validateNewPassword("ñññññññññññ1234"), null); // letras no ASCII
+  assertEquals(validateNewPassword("a1" + "b".repeat(70)) !== null, true); // 72
+  assertEquals(validateNewPassword("a1" + "b".repeat(71)), null); // 73
+  assertEquals(validateNewPassword("a1ñ" + "b".repeat(69)), null); // 72 caracteres pero 73 bytes
+  assertEquals(validateNewPassword(123456789012), null);
 });

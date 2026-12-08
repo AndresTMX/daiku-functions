@@ -1,5 +1,5 @@
 import { errorResponse, json, methodNotAllowed, preflight, readJsonBody } from "../_shared/http.ts";
-import { ADMIN_ROLE, canAssignRoles } from "../_shared/policy.ts";
+import { requireAdminRole } from "../_shared/guards.ts";
 import { type HandlerDeps, PortError } from "../_shared/ports.ts";
 import { validateCreateUser } from "../_shared/validation.ts";
 
@@ -14,6 +14,9 @@ export function createCreateUserHandler(deps: HandlerDeps) {
 
     const auth = await deps.authorize(req, "users", "manage");
     if (!auth.ok) return auth.response;
+    // Provisional: solo admin hasta que haya jerarquía de roles.
+    const notAdmin = await requireAdminRole(deps.admin, auth.caller.id);
+    if (notAdmin) return notAdmin;
 
     const body = await readJsonBody(req);
     if (!body.ok) return body.response;
@@ -26,16 +29,6 @@ export function createCreateUserHandler(deps: HandlerDeps) {
     const { email, first_name, last_name, roles, branch_ids } = input.value;
 
     try {
-      // El rol del llamante se lee en servidor, nunca del cuerpo.
-      const callerIsAdmin = (await deps.admin.rolesOfUser(auth.caller.id)).includes(ADMIN_ROLE);
-      if (!canAssignRoles(callerIsAdmin, roles)) {
-        return errorResponse(
-          403,
-          "admin_role_forbidden",
-          "Solo un administrador puede asignar el rol admin.",
-        );
-      }
-
       const knownRoles = await deps.admin.existingRoles(roles);
       if (knownRoles.length !== roles.length) {
         return errorResponse(422, "invalid_roles", "Alguno de los roles no existe.");
@@ -51,8 +44,7 @@ export function createCreateUserHandler(deps: HandlerDeps) {
         ({ id: userId } = await deps.admin.createAuthUser({
           email,
           password,
-          // password_reset_at permite a clearPasswordChangeFlag detectar que el usuario ya cambió la clave.
-          appMetadata: { must_change_password: true, password_reset_at: new Date().toISOString() },
+          appMetadata: { must_change_password: true },
         }));
       } catch (e) {
         if (e instanceof PortError && e.code === "email_taken") {

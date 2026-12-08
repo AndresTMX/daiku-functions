@@ -1,5 +1,12 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { type AuthGateway, bearerToken, requirePermission, requireUser } from "./auth.ts";
+import {
+  type AuthGateway,
+  bearerToken,
+  requirePermission,
+  requireUser,
+  sessionIdFromJwt,
+} from "./auth.ts";
+import { fakeJwt } from "./testing.ts";
 
 const req = (auth?: string) =>
   new Request("http://localhost/fn", {
@@ -67,4 +74,14 @@ Deno.test("requireUser: 401 sin token y ok con token válido", async () => {
   const noTok = await requireUser(req(), gateway());
   assertEquals(!noTok.ok && noTok.response.status, 401);
   assertEquals((await requireUser(req("Bearer t"), gateway())).ok, true);
+});
+
+Deno.test("sessionIdFromJwt: lee session_id; null si falta, no es UUID o el JWT está mal formado", () => {
+  const sid = "00000000-0000-4000-8000-0000000000E1";
+  assertEquals(sessionIdFromJwt(fakeJwt({ session_id: sid })), sid.toLowerCase());
+  assertEquals(sessionIdFromJwt(fakeJwt({})), null);
+  assertEquals(sessionIdFromJwt(fakeJwt({ session_id: "no-uuid" })), null);
+  assertEquals(sessionIdFromJwt(fakeJwt({ session_id: 5 })), null);
+  assertEquals(sessionIdFromJwt("basura"), null);
+  assertEquals(sessionIdFromJwt("a.%%%.c"), null);
 });
