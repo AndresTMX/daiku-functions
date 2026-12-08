@@ -1,0 +1,43 @@
+name: deploy
+
+# Despliega las Edge Functions a producción SOLO cuando algo entra a main (PR aprobado y CI verde por el ruleset).
+# Mientras no exista la variable SUPABASE_PROJECT_REF el job se omite. Orden: primero se mergea y despliega daiku-db
+# (las funciones usan sus RPC) y después este repo.
+#
+# Configuración (Settings > Secrets and variables > Actions):
+#   variables de repositorio  SUPABASE_PROJECT_REF (ref de producción), ALLOWED_ORIGIN (URL del frontend, p. ej. https://app.example.com)
+#   secreto (environment production) SUPABASE_ACCESS_TOKEN
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  production:
+    if: vars.SUPABASE_PROJECT_REF != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+      # CORS: las funciones leen ALLOWED_ORIGIN; sin la variable quedan en "*" (solo aceptable fuera de producción).
+      - name: Origen permitido (CORS)
+        if: env.ALLOWED_ORIGIN != ''
+        run: supabase secrets set "ALLOWED_ORIGIN=$ALLOWED_ORIGIN" --remote="$PROJECT_REF"
+      # Las funciones validan el JWT, el permiso y la cuenta por su cuenta; el gateway no debe rechazar el preflight CORS.
+      - name: Desplegar funciones
+        run: supabase functions deploy --remote="$PROJECT_REF" --use-api --no-verify-jwt
